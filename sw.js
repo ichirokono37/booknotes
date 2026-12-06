@@ -1,6 +1,6 @@
 // 読書の種 - オフライン用キャッシュ
 // アプリを更新したら VERSION を上げてください。
-const VERSION = 'booknotes-v3';
+const VERSION = 'booknotes-v4';
 const MSAL = 'https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.27.0/lib/msal-browser.min.js';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './sync.js', './config.js',
   './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', MSAL];

@@ -100,8 +100,24 @@ function bookRow(b) {
 }
 function noteItem(n) {
   const label = { recall: '思い出し', reflect: '振り返り' }[n.type];
-  const meta = [`<time class="when" datetime="${esc(n.createdAt)}">${stamp(n.createdAt)}</time>`, label ? `<span class="tag">${label}</span>` : '', n.page ? `p.${esc(n.page)}` : '', n.chapter ? esc(n.chapter) : ''].filter(Boolean).join(' · ');
-  return `<li class="note ${n.type}"><p>${esc(n.text)}</p><div class="meta">${meta}<button class="link" data-act="delnote" data-id="${n.id}">削除</button></div></li>`;
+  const meta = [`<time class="when" datetime="${esc(n.createdAt)}">作成 ${stamp(n.createdAt)}</time>`, label ? `<span class="tag">${label}</span>` : '', n.page ? `p.${esc(n.page)}` : '', n.chapter ? esc(n.chapter) : ''].filter(Boolean).join(' · ');
+  const revs = n.revisions || [];
+  const edits = revs.length - 1;
+  const hist = edits > 0 ? `<details class="history"><summary>編集 ${edits}回 · 最終 ${stamp(revs[revs.length - 1].at)}</summary><ol>${revs.slice().reverse().map((r, i) => {
+    const no = revs.length - 1 - i;
+    const where = [r.page ? `p.${esc(r.page)}` : '', r.chapter ? esc(r.chapter) : ''].filter(Boolean).join(' · ');
+    return `<li><div class="hist-head"><span class="hist-label">${no === 0 ? '作成（元のメモ）' : `編集${no}`}</span><time>${stamp(r.at)}</time></div><p>${esc(r.text)}</p>${where ? `<div class="hist-where">${where}</div>` : ''}</li>`;
+  }).join('')}</ol></details>` : '';
+  return `<li class="note ${n.type}"><p>${esc(n.text)}</p><div class="meta">${meta}<span class="note-acts"><button class="link" data-act="editnote" data-id="${n.id}">編集</button><button class="link" data-act="delnote" data-id="${n.id}">削除</button></span></div>${hist}</li>`;
+}
+// メモを書き換える。初回の編集時に元のメモを履歴の先頭に保存し、以後は編集のたびに内容と日時を追加する
+function reviseNote(n, text, page, chapter) {
+  if (text === n.text && page === (n.page || '') && chapter === (n.chapter || '')) return false;
+  const t = nowISO();
+  if (!n.revisions || !n.revisions.length) n.revisions = [{ text: n.text, page: n.page || '', chapter: n.chapter || '', at: n.createdAt }];
+  n.revisions.push({ text, page, chapter, at: t });
+  n.text = text; n.page = page; n.chapter = chapter; n.editedAt = t; n.updatedAt = t;
+  return true;
 }
 const ACTION_LABEL = { tried: '試した', notyet: 'まだ', skip: 'やめておく' };
 function summaryCard(b) {
@@ -301,6 +317,21 @@ const actions = {
     $('#recallNote').focus();
   },
   closemodal() { $('#modal').innerHTML = ''; },
+  editnote(el) {
+    const b = currentBook(); if (!b) return;
+    const n = noteById(b, el.dataset.id); if (!n) return;
+    $('#modal').innerHTML = `<div class="overlay" data-act="closemodal"><form class="sheet" data-form="editnote" data-id="${n.id}">
+      <h2>メモを編集</h2>
+      <p class="hint">作成 ${stamp(n.createdAt)}${n.editedAt ? ` · 最終編集 ${stamp(n.editedAt)}` : ''}。編集前の内容は履歴として残ります。</p>
+      ${field('editText', 'メモ', { value: n.text, rows: 3 })}
+      <div class="inline">
+        <label class="mini"><span>p.</span><input id="editPage" inputmode="numeric" maxlength="5" value="${esc(n.page || '')}" autocomplete="off"></label>
+        <label class="mini grow"><span>章</span><input id="editChapter" maxlength="30" value="${esc(n.chapter || '')}" placeholder="任意" autocomplete="off"></label>
+      </div>
+      <div class="actions"><button type="button" class="btn ghost" data-act="closemodal">キャンセル</button><button class="btn primary">保存</button></div>
+    </form></div>`;
+    const ta = $('#editText'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  },
   delnote(el) {
     const b = currentBook(); if (!b) return;
     if (!confirm('このメモを削除しますか？')) return;
@@ -353,6 +384,15 @@ const forms = {
     b.lastChapter = chapter;
     Store.touch(b); render(); toast('残しました');
     $('#noteText').focus();
+  },
+  editnote(f) {
+    const b = currentBook(); if (!b) return;
+    const n = noteById(b, f.dataset.id); if (!n) return;
+    const text = val('editText'); if (!text) { toast('空にはできません。消す場合は「削除」を使ってください'); return; }
+    const changed = reviseNote(n, text, val('editPage'), val('editChapter'));
+    actions.closemodal();
+    if (!changed) { toast('変更はありません'); return; }
+    Store.touch(b); render(); toast('編集しました（履歴に残しました）');
   },
   chapterrecall() {
     const b = currentBook(); if (!b) return;

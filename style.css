@@ -149,6 +149,16 @@ textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: 
 .note p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .note.recall { border-left: 4px solid var(--accent); }
 .note.reflect { border-left: 4px solid var(--warm); }
+.note .meta .note-acts { margin-left: auto; display: flex; gap: 14px; }
+.note .meta .note-acts .link { margin-left: 0; padding: 6px 0; }
+.history { margin-top: 6px; font-size: .8rem; }
+.history summary { color: var(--accent); cursor: pointer; padding: 2px 0; list-style-position: inside; }
+.history ol { list-style: none; margin: 6px 0 0; padding: 0 0 0 10px; border-left: 2px solid var(--line); }
+.history li { padding: 4px 0 8px; }
+.history .hist-head { display: flex; gap: 8px; align-items: baseline; color: var(--muted); font-size: .72rem; font-variant-numeric: tabular-nums; }
+.history .hist-label { font-weight: 700; }
+.history li p { margin: 2px 0 0; font-size: .85rem; color: var(--text); }
+.history .hist-where { color: var(--muted); font-size: .72rem; }
 .note .meta { display: flex; align-items: center; gap: 6px; font-size: .75rem; color: var(--muted); margin-top: 4px; flex-wrap: wrap; }
 .note .meta .link { margin-left: auto; color: var(--muted); font-size: .75rem; }
 .tag { background: var(--accent-soft); color: var(--accent); padding: 0 6px; border-radius: 6px; font-weight: 700; }
