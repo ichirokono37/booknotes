@@ -151,6 +151,25 @@ textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: 
 .note.reflect { border-left: 4px solid var(--warm); }
 .note .meta .note-acts { margin-left: auto; display: flex; gap: 14px; }
 .note .meta .note-acts .link { margin-left: 0; padding: 6px 0; }
+.searchbar, .search-box {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
+  padding: 0 16px; color: var(--muted); min-height: 46px;
+}
+.searchbar { margin-top: 4px; font-size: .92rem; }
+.search-box { margin: 10px 0 6px; }
+.search-box:focus-within { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
+.search-box input { border: 0; background: transparent; padding: 10px 0; flex: 1; min-width: 0; outline: none; }
+.search-box svg, .searchbar svg { flex: none; }
+.result-count { font-size: .85rem; color: var(--muted); margin: 10px 2px 0; }
+.notes > li { list-style: none; }
+.note.result { display: block; color: inherit; }
+.note.result:active { background: var(--surface-2); }
+.old-hit { margin-top: 6px !important; font-size: .82rem; color: var(--muted); }
+.old-hit span { display: block; font-size: .72rem; font-weight: 700; }
+mark { background: color-mix(in srgb, var(--warm) 30%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.note.flash { animation: flash 2.4s ease-out; }
+@keyframes flash { 0%, 40% { box-shadow: 0 0 0 3px var(--warm); background: var(--warm-soft); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .history { margin-top: 6px; font-size: .8rem; }
 .history summary { color: var(--accent); cursor: pointer; padding: 2px 0; list-style-position: inside; }
 .history ol { list-style: none; margin: 6px 0 0; padding: 0 0 0 10px; border-left: 2px solid var(--line); }

@@ -22,6 +22,38 @@ const stamp = iso => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getF
 const INTERVALS = [1, 7, 30];
 const MAX = 140;
 
+// ---------- 検索用の文字の正規化 ----------
+// 全角/半角・大文字/小文字・カタカナ/ひらがなの違いを無視して照合する
+const normChar = c => c.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, k => String.fromCharCode(k.charCodeAt(0) - 0x60));
+function normMap(s) { // 正規化後の文字列と、各文字が元の文字列のどこに当たるか
+  let n = ''; const map = []; let pos = 0;
+  for (const ch of String(s || '')) {
+    const m = normChar(ch);
+    for (let k = 0; k < m.length; k++) map.push([pos, pos + ch.length]);
+    n += m; pos += ch.length;
+  }
+  return { n, map };
+}
+const norm = s => normMap(s).n;
+const searchTerms = q => norm(q).split(/\s+/).filter(Boolean);
+const matchesAll = (s, terms) => { const n = norm(s); return terms.every(t => n.includes(t)); };
+function highlight(s, terms) { // 一致した部分を <mark> で囲んだHTML
+  s = String(s || '');
+  const { n, map } = normMap(s); const ranges = [];
+  for (const t of terms) {
+    for (let i = n.indexOf(t); i >= 0; i = n.indexOf(t, i + t.length)) ranges.push([map[i][0], map[i + t.length - 1][1]]);
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  const merged = []; // 重なった一致はひとつにまとめる
+  for (const r of ranges) {
+    const top = merged[merged.length - 1];
+    if (top && r[0] <= top[1]) top[1] = Math.max(top[1], r[1]); else merged.push([...r]);
+  }
+  let out = '', last = 0;
+  for (const [a, b] of merged) { out += esc(s.slice(last, a)) + '<mark>' + esc(s.slice(a, b)) + '</mark>'; last = b; }
+  return out + esc(s.slice(last));
+}
+
 // ---------- データ ----------
 const KEY = 'booknotes.v1';
 const Store = {
@@ -108,7 +140,7 @@ function noteItem(n) {
     const where = [r.page ? `p.${esc(r.page)}` : '', r.chapter ? esc(r.chapter) : ''].filter(Boolean).join(' · ');
     return `<li><div class="hist-head"><span class="hist-label">${no === 0 ? '作成（元のメモ）' : `編集${no}`}</span><time>${stamp(r.at)}</time></div><p>${esc(r.text)}</p>${where ? `<div class="hist-where">${where}</div>` : ''}</li>`;
   }).join('')}</ol></details>` : '';
-  return `<li class="note ${n.type}"><p>${esc(n.text)}</p><div class="meta">${meta}<span class="note-acts"><button class="link" data-act="editnote" data-id="${n.id}">編集</button><button class="link" data-act="delnote" data-id="${n.id}">削除</button></span></div>${hist}</li>`;
+  return `<li class="note ${n.type}" id="n-${n.id}"><p>${esc(n.text)}</p><div class="meta">${meta}<span class="note-acts"><button class="link" data-act="editnote" data-id="${n.id}">編集</button><button class="link" data-act="delnote" data-id="${n.id}">削除</button></span></div>${hist}</li>`;
 }
 // メモを書き換える。初回の編集時に元のメモを履歴の先頭に保存し、以後は編集のたびに内容と日時を追加する
 function reviseNote(n, text, page, chapter) {
@@ -147,6 +179,9 @@ function viewHome() {
     h += `<section><h2 class="sec">今日の振り返り <span class="pill">${due.length}</span></h2>${due.map(({ b, i, r }) =>
       `<a class="card review-card" href="#/review/${b.id}/${i}"><div class="kicker">${r.interval}日後の振り返り${r.due < today() ? '（遅れてもOK）' : ''}</div><div class="title">${esc(b.title)}</div><div class="sub">メモを見ずに思い出してみる · 約2分</div></a>`).join('')}</section>`;
   }
+  if (books.some(b => liveNotes(b).length)) {
+    h = `<a class="searchbar" href="#/search"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>メモをキーワードで検索</a>` + h;
+  }
   h += `<section><h2 class="sec">読書中</h2>${reading.length ? reading.map(bookRow).join('')
     : `<p class="empty">${books.length ? '読書中の本はありません。' : '最初の1冊を追加しましょう。<br>読みながら、刺さった一文を1行ずつ残していきます。'}</p>`}</section>`;
   if (finished.length) h += `<section><h2 class="sec">読了 <span class="pill">${finished.length}</span></h2>${finished.map(bookRow).join('')}</section>`;
@@ -166,7 +201,8 @@ function viewAdd() {
 function viewBook(b) {
   const fin = b.status === 'finished';
   const notes = liveNotes(b).slice().reverse();
-  let h = `<a class="back" href="#/">‹ 一覧</a><h1>${esc(b.title)}</h1>${b.author ? `<p class="author">${esc(b.author)}</p>` : ''}`;
+  const fromSearch = route()[2] && lastSearch !== null;
+  let h = `${fromSearch ? `<a class="back" href="#/search/${encodeURIComponent(lastSearch)}">‹ 検索結果</a>` : '<a class="back" href="#/">‹ 一覧</a>'}<h1>${esc(b.title)}</h1>${b.author ? `<p class="author">${esc(b.author)}</p>` : ''}`;
   if (fin) h += summaryCard(b);
   h += `<form data-form="note" class="card capture">
     ${field('noteText', fin ? '学びを書き足す' : '刺さった一文・気づき', { ph: fin ? 'あとから気づいたこと、試した結果など' : '1行でOK。うまく書こうとしなくて大丈夫' })}
@@ -275,10 +311,72 @@ function viewSettings() {
   <div class="card settings"><div class="kicker">バックアップ</div><p class="hint">全データをJSONファイルとして書き出します。</p><button class="btn" data-act="export">JSONを書き出す</button></div>`;
 }
 
+// ---------- 検索 ----------
+let lastSearch = null; // 直前の検索語（検索結果から本のページへ移ったとき「検索結果に戻る」に使う）
+function viewSearch(q) {
+  return `<a class="back" href="#/">‹ ホーム</a><h1>メモを検索</h1>
+  <div class="search-box">
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <input type="search" id="q" value="${esc(q)}" placeholder="キーワード（スペースで区切ると複数）" autocomplete="off" enterkeyhint="search" aria-label="検索キーワード">
+  </div>
+  <div id="results" aria-live="polite"></div>`;
+}
+function searchResults(q) {
+  const terms = searchTerms(q);
+  if (!terms.length) return '<p class="hint">メモの本文・章・本のタイトルから探します。ひらがな/カタカナ、全角/半角の違いは区別しません。</p>';
+  const groups = []; let count = 0;
+  const titleHits = [];
+  for (const b of Store.books()) {
+    if (matchesAll(`${b.title} ${b.author || ''}`, terms)) titleHits.push(b);
+    const hits = [];
+    for (const n of liveNotes(b)) {
+      if (matchesAll(`${n.text} ${n.chapter || ''}`, terms)) { hits.push({ n, old: null }); continue; }
+      // 今の内容に無くても、編集前の内容に含まれていれば見つける
+      const old = (n.revisions || []).slice(0, -1).reverse().find(r => matchesAll(`${r.text} ${r.chapter || ''}`, terms));
+      if (old) hits.push({ n, old });
+    }
+    if (hits.length) {
+      hits.sort((x, y) => (y.n.createdAt || '').localeCompare(x.n.createdAt || ''));
+      groups.push({ b, hits, latest: hits[0].n.createdAt || '' });
+      count += hits.length;
+    }
+  }
+  groups.sort((x, y) => y.latest.localeCompare(x.latest));
+  let h = `<p class="result-count">メモ <b>${count}</b>件${groups.length ? `（${groups.length}冊）` : ''}</p>`;
+  if (titleHits.length) h += `<section><h2 class="sec">タイトル・著者に一致した本</h2>${titleHits.map(bookRow).join('')}</section>`;
+  if (!count && !titleHits.length) return h + '<p class="empty">見つかりませんでした。<br>別のことばや、短いことばで試してみてください。</p>';
+  for (const { b, hits } of groups) {
+    h += `<section><h2 class="sec">${esc(b.title)} <span class="pill">${hits.length}</span></h2><ul class="notes">${hits.map(({ n, old }) => {
+      const label = { recall: '思い出し', reflect: '振り返り' }[n.type];
+      const meta = [stamp(n.createdAt), label ? `<span class="tag">${label}</span>` : '', n.page ? `p.${esc(n.page)}` : '', n.chapter ? highlight(n.chapter, terms) : ''].filter(Boolean).join(' · ');
+      return `<li><a class="note result ${n.type}" href="#/book/${b.id}/${n.id}"><p>${old ? esc(n.text) : highlight(n.text, terms)}</p>
+        ${old ? `<p class="old-hit"><span>編集前（${stamp(old.at)}）</span>${highlight(old.text, terms)}</p>` : ''}
+        <div class="meta">${meta}</div></a></li>`;
+    }).join('')}</ul></section>`;
+  }
+  return h;
+}
+function updateSearch() {
+  const input = $('#q'); if (!input) return;
+  lastSearch = input.value;
+  $('#results').innerHTML = searchResults(input.value);
+  history.replaceState(null, '', '#/search' + (input.value ? '/' + encodeURIComponent(input.value) : ''));
+}
+// 検索結果から開いたメモまでスクロールして、少しのあいだ色を付ける
+function focusNote() {
+  const [v, , nid] = route();
+  if (v !== 'book' || !nid) return false;
+  const el = document.getElementById('n-' + nid);
+  if (!el) return false;
+  el.scrollIntoView({ block: 'center' });
+  el.classList.add('flash');
+  return true;
+}
+
 // ---------- ルーティングと描画 ----------
 function route() {
   if (!location.hash.startsWith('#/')) return [];
-  return location.hash.slice(2).split('/').filter(Boolean).map(decodeURIComponent);
+  return location.hash.slice(2).split('/').filter(Boolean).map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } });
 }
 let pendingRender = false;
 function render() {
@@ -291,10 +389,18 @@ function render() {
     case 'finish': html = book ? viewFinish(book) : notFound(); break;
     case 'review': html = book ? viewReview(book, Number(b)) : notFound(); break;
     case 'settings': html = viewSettings(); break;
+    case 'search': html = viewSearch(a || ''); break;
     default: html = viewHome();
   }
   $('#app').innerHTML = html;
   pendingRender = false;
+  if (v === 'search') {
+    lastSearch = a || '';
+    $('#results').innerHTML = searchResults(lastSearch);
+    if (!a) $('#q').focus();
+  } else if (v !== 'book') {
+    lastSearch = null;
+  }
 }
 function isEditing() {
   const el = document.activeElement;
@@ -454,8 +560,10 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   const fn = forms[f.dataset.form]; if (fn) fn(f);
 });
+let searchTimer;
 document.addEventListener('input', e => {
   const t = e.target;
+  if (t.id === 'q') { clearTimeout(searchTimer); searchTimer = setTimeout(updateSearch, 150); return; }
   const c = document.querySelector(`.count[data-for="${t.id}"]`);
   if (c) c.textContent = `${t.value.length}/${c.dataset.max}`;
   if (finishDraft && (t.id === 'why' || t.id === 'action')) finishDraft[t.id] = t.value;
@@ -463,8 +571,11 @@ document.addEventListener('input', e => {
   if (reviewDraft && t.id === 'recallText') reviewDraft.recall = t.value;
 });
 document.addEventListener('focusout', () => { if (pendingRender) setTimeout(() => { if (!isEditing()) render(); }, 0); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#modal').innerHTML) actions.closemodal(); });
-window.addEventListener('hashchange', () => { actions.closemodal(); render(); window.scrollTo(0, 0); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && $('#modal').innerHTML) actions.closemodal();
+  if (e.key === 'Enter' && e.target.id === 'q' && !e.isComposing) { clearTimeout(searchTimer); updateSearch(); e.target.blur(); } // 確定でキーボードを閉じる
+});
+window.addEventListener('hashchange', () => { actions.closemodal(); render(); if (!focusNote()) window.scrollTo(0, 0); });
 
 // ---------- 同期ステータス表示 ----------
 function showSync(status, label) {
